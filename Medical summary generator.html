@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Google Form Summarizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            border-left-color: #3b82f6;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-4">
+
+    <div class="bg-white shadow-xl rounded-2xl w-full max-w-3xl p-8 space-y-6">
+        <div class="text-center">
+            <h1 class="text-3xl font-bold text-gray-800">Summarize Form Answers</h1>
+            <p class="mt-2 text-gray-500">Use this medical HPI generator created by Josh to make your life easier. Paste in the collumn of answers created by the patient in the Google Excel sheet into the space below.</p>
+        </div>
+
+        <div>
+            <label for="formData" class="block text-sm font-medium text-gray-700 mb-2">Google Form Data</label>
+            <textarea id="formData" rows="10" class="w-full p-4 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 transition-all duration-200" placeholder="Paste your raw, unstructured text here. The app will automatically detect and organize the answers for you."></textarea>
+        </div>
+
+        <div class="flex flex-col sm:flex-row sm:justify-end items-center space-y-4 sm:space-y-0 sm:space-x-4">
+            <button id="summarizeBtn" class="w-full sm:w-auto px-6 py-3 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
+                Summarize
+            </button>
+        </div>
+
+        <div id="loading" class="hidden flex justify-center items-center mt-6">
+            <div class="spinner"></div>
+            <span class="ml-3 text-gray-500 font-medium">Generating summary...</span>
+        </div>
+
+        <div id="summaryResult" class="mt-6 p-6 bg-gray-50 rounded-lg border border-gray-200 hidden">
+            <h3 class="text-lg font-bold text-gray-800 mb-2">Summary</h3>
+            <p id="summaryText" class="text-gray-700 whitespace-pre-wrap"></p>
+        </div>
+        
+        <!-- Custom Modal for user messages. It will replace alert() and confirm() -->
+        <div id="messageModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full">
+          <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+            <div class="mt-3 text-center">
+              <h3 id="modalTitle" class="text-lg leading-6 font-medium text-gray-900"></h3>
+              <div class="mt-2 px-7 py-3">
+                <p id="modalMessage" class="text-sm text-gray-500"></p>
+              </div>
+              <div class="items-center px-4 py-3">
+                <button id="closeModal" class="px-4 py-2 bg-blue-500 text-white text-base font-medium rounded-md w-full shadow-sm hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  OK
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const formDataTextarea = document.getElementById('formData');
+            const summarizeBtn = document.getElementById('summarizeBtn');
+            const summaryResultDiv = document.getElementById('summaryResult');
+            const summaryTextParagraph = document.getElementById('summaryText');
+            const loadingSpinner = document.getElementById('loading');
+            
+            // Custom modal elements
+            const messageModal = document.getElementById('messageModal');
+            const modalTitle = document.getElementById('modalTitle');
+            const modalMessage = document.getElementById('modalMessage');
+            const closeModalBtn = document.getElementById('closeModal');
+
+            // Function to show the custom modal
+            function showMessageModal(title, message) {
+                modalTitle.textContent = title;
+                modalMessage.textContent = message;
+                messageModal.classList.remove('hidden');
+            }
+
+            // Function to close the custom modal
+            closeModalBtn.addEventListener('click', () => {
+                messageModal.classList.add('hidden');
+            });
+            
+            // Hard-coded questions in English
+            const hardcodedQuestions = [
+                "Timestamp", "Email Address", "Language?", "Full name", "Date of birth", "Gender", "Phone number", "Date of injury", "Please describe how the accident happened.", "Were you the driver of the vehicle?", "Was the vehicle moving or stopped?", "Where was the impact?", "Injured body parts?", "Please rate the level of pain in each body part.", "If LOW BACK pain, any radiating pain down your buttock and/or legs?", "If NECK pain, any radiating pain down your shoulders and/or arms?", "Do you have any diagnostic imaging? (MRI, CT, XRAY, etc). If so, where is the imaging located?", "Any treatment's done for the ongoing pain?", "Were you hospitalized due to this accident?", "Which hospital?", "Do you have any medical records from the hospital?", "Have you been in an accident before this?", "When was your previous accident?", "Please describe the previous injury in detail.", "Which body parts did the previous accident injure?", "Is there still an active case ongoing or not?"
+            ];
+            
+            // Format the questions into a single string for the prompt
+            const questionsString = hardcodedQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n');
+
+            summarizeBtn.addEventListener('click', async () => {
+                const formData = formDataTextarea.value.trim();
+
+                if (formData === "") {
+                    showMessageModal("Input Required", "Please paste your form data to get a summary.");
+                    return;
+                }
+
+                loadingSpinner.classList.remove('hidden');
+                summaryResultDiv.classList.add('hidden');
+
+                // Construct the prompt for the LLM
+                const systemPrompt = "You are an expert data analyst and legal assistant. Your task is to analyze a raw, unstructured text log of answers from a medical questionnaire. The user will provide a list of the original questions. Your first step is to carefully match the unstructured answers to their corresponding questions. After successfully matching all relevant answers, synthesize all of the information into a single, cohesive, professional, and well-written paragraph. The final summary should be easy to read and should not list individual questions or answers, but rather integrate the key information into a flowing narrative. Focus on the most important details related to the accident and injuries.";
+                const userQuery = `Here is a list of the questions:\n\n${questionsString}\n\nHere is the raw, unstructured text from the form responses:\n\n${formData}`;
+
+                const apiKey = "";
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+                try {
+                    const payload = {
+                        contents: [{ parts: [{ text: userQuery }] }],
+                        systemInstruction: {
+                            parts: [{ text: systemPrompt }]
+                        },
+                    };
+                    
+                    let backoff = 1000; // 1 second
+                    const maxRetries = 5;
+                    let retries = 0;
+                    let response;
+                    
+                    while (retries < maxRetries) {
+                        try {
+                            response = await fetch(apiUrl, {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify(payload)
+                            });
+
+                            if (response.status === 429) {
+                                // Too many requests, retry with exponential backoff
+                                await new Promise(resolve => setTimeout(resolve, backoff));
+                                backoff *= 2;
+                                retries++;
+                            } else {
+                                // Break the loop if the request was successful or a non-429 error occurred
+                                break;
+                            }
+                        } catch (error) {
+                            console.error('Fetch attempt failed:', error);
+                            throw error; // Re-throw to be caught by the outer try-catch block
+                        }
+                    }
+
+                    if (!response.ok) {
+                         const errorData = await response.json();
+                         console.error('API Error:', errorData);
+                         throw new Error(`API call failed with status: ${response.status}`);
+                    }
+
+                    const result = await response.json();
+                    const summary = result.candidates?.[0]?.content?.parts?.[0]?.text;
+
+                    if (summary) {
+                        summaryTextParagraph.textContent = summary;
+                        summaryResultDiv.classList.remove('hidden');
+                    } else {
+                        showMessageModal("Error", "Failed to generate summary. The language model did not return a summary. This may be due to the nature of the data provided.");
+                    }
+
+                } catch (error) {
+                    console.error('Error:', error);
+                    showMessageModal("Error", "An error occurred while generating the summary. Please check your network connection and try again.");
+                } finally {
+                    loadingSpinner.classList.add('hidden');
+                }
+            });
+        });
+    </script>
+</body>
+</html>
+
